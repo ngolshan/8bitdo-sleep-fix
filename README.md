@@ -48,3 +48,18 @@ Make sure you're running these commands from the directory we just created. So i
 | `make update`    | If there's changes to the scripts made this command will copy those changes to your system folder without needing to uninstall/install again. It will also skip the detect device ID step from a full install. |
 | `make detect`    | Rerun the detection step from the initial install without needing to do a full install. Run this if you change which port the dongle is plugged into.                                                          |
 | `make dump`      | Outputs some troubleshooting information. Please include a copy of this output when asking for help/reporting issues.                                                                                          |
+
+## This fork
+
+Fork of [jasonewall/8bitdo-sleep-fix](https://github.com/jasonewall/8bitdo-sleep-fix) with one change, for the 8BitDo Ultimate 2.
+
+Unbinding the dongle does not switch the Ultimate 2 off. If the controller is left on when the PC goes to sleep, it switches itself off about 15 minutes later, the dongle changes its ID, and that wakes the PC. This fork recognises that wake and puts the PC back to sleep about 3 seconds later, with controller wake still armed.
+
+It keeps two marker files in `/run/8bitdo-sleep-fix`:
+
+- `pending`: the PC went to sleep with the controller still on.
+- `resleep`: the wake was the controller switching off, and the PC is going back to sleep.
+
+Other scripts that react to a wake (turning on a TV, for example) can wait for `pending` to go away and do nothing if `resleep` exists.
+
+Tested only by setting `pending` by hand, not yet with a controller really timing out.

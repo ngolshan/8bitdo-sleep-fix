@@ -1,4 +1,12 @@
 #!/bin/sh
+# Wake this PC from sleep with the 8BitDo controller's 2.4 GHz dongle.
+#
+# Fork of https://github.com/jasonewall/8bitdo-sleep-fix (commit 6fd93ff),
+# MIT License, Copyright (c) 2026 Jason Wall. Changes are marked LOCAL below:
+# the unbind does not turn off the Ultimate 2, so a controller left on times
+# out about 15 minutes into the sleep, the dongle changes its ID and that wakes
+# the PC. Such a wake is recognised here and the PC is sent back to sleep.
+# Other scripts can read the marker files to tell such a wake from a real one.
 
 # DO NOT EVER RAISE AN ERROR. This will abort the sleep cycle and you'll have to
 # restart the system via the power button.
@@ -14,8 +22,20 @@ if [ -z "$PORT" ] || [ -z "$HUB" ] || [ -z "$VENDOR_ID" ] || [ -z "$PRODUCT_ID" 
     exit 1
 fi
 
+# LOCAL: marker files, for this script and anything else that reacts to a wake.
+#   pending  went to sleep with the controller still on; the next wake may be
+#            the controller switching itself off
+#   resleep  that is what the wake was; going back to sleep
+STATE_DIR=/run/8bitdo-sleep-fix
+PENDING=$STATE_DIR/pending
+RESLEEP=$STATE_DIR/resleep
+
 case $1 in
     sleep)
+        mkdir -p $STATE_DIR
+        rm -f $PENDING $RESLEEP
+        controller_off=0
+
         # turn off the controller automatically. this shortens our wait time before sleep
         # and removes a manual step for the user.
         if lsusb | grep -q "$VENDOR_ID:$PRODUCT_ID"; then
@@ -33,6 +53,7 @@ case $1 in
             # check if the controller is still connected
             if lsusb | grep -q "$VENDOR_ID:$IDLE_PRODUCT_ID"; then
                 echo "Controller disconnected."
+                controller_off=1
 
                 # The idle device doesn't show up in lsusb until after the controller has powered down.
 
@@ -47,6 +68,11 @@ case $1 in
             sleep 0.5
         done
 
+        if [ $controller_off = 0 ]; then
+            echo "Controller still on; it will wake the PC when it switches itself off."
+            touch $PENDING
+        fi
+
         if [ -f /sys/bus/usb/devices/$HUB/power/wakeup ]; then
             echo "Enabling wakeup on hub $HUB"
             echo "enabled" > /sys/bus/usb/devices/$HUB/power/wakeup
@@ -59,6 +85,33 @@ case $1 in
         if [ -f /sys/bus/usb/devices/$HUB/power/wakeup ]; then
             echo "Disabling wakeup on hub $HUB"
             echo "disabled" > /sys/bus/usb/devices/$HUB/power/wakeup
+        fi
+
+        # LOCAL: the controller was on when the PC went to sleep. If the dongle
+        # now shows its idle ID, the controller switching off is what woke the
+        # PC, so go back to sleep. Any other wake leaves the dongle active.
+        # The dongle can also be missing for a while after such a wake (its
+        # resume fails with -107), so "not active after 5 s" counts as well.
+        if [ -f $PENDING ]; then
+            controller_off=0
+            for i in $(seq 1 10); do
+                if lsusb | grep -q "$VENDOR_ID:$IDLE_PRODUCT_ID"; then
+                    controller_off=1
+                    break
+                fi
+                sleep 0.5
+            done
+            if [ $controller_off = 0 ] && ! lsusb | grep -q "$VENDOR_ID:$PRODUCT_ID"; then
+                controller_off=1
+            fi
+            if [ $controller_off = 1 ]; then
+                echo "Woken by the controller switching off; going back to sleep."
+                touch $RESLEEP
+                systemd-run --quiet --on-active=3 --timer-property=AccuracySec=500ms /usr/bin/systemctl suspend
+            else
+                echo "Controller still on; staying awake."
+            fi
+            rm -f $PENDING
         fi
 
         ;;
