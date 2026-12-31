@@ -62,4 +62,6 @@ It keeps two marker files in `/run/8bitdo-sleep-fix`:
 
 Other scripts that react to a wake (turning on a TV, for example) can wait for `pending` to go away and do nothing if `resleep` exists.
 
-Tested only by setting `pending` by hand, not yet with a controller really timing out.
+It tells such a wake from a network or power-button wake by the kernel's wake counter for the USB controller (`power/wakeup_active_count`), saved in `pending` at sleep and compared at wake.
+
+The wait for the controller to switch off before sleeping is 5 seconds instead of 20; set `WAIT_SECONDS` in `/etc/default/8bitdo-sleep-fix` to change it.

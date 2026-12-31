@@ -30,6 +30,19 @@ STATE_DIR=/run/8bitdo-sleep-fix
 PENDING=$STATE_DIR/pending
 RESLEEP=$STATE_DIR/resleep
 
+# LOCAL: how many times the USB controller behind $HUB has woken the PC. The
+# kernel counts this per wake source, so a network or power-button wake leaves
+# it unchanged. Empty when the kernel doesn't offer it.
+usb_wake_count() {
+    cat "$(readlink -f /sys/bus/usb/devices/$HUB/..)/power/wakeup_active_count" 2>/dev/null
+}
+
+# LOCAL: seconds to wait for the controller to switch off before sleeping.
+# Upstream waits 20. The Ultimate 2 doesn't switch off when unbound, so a long
+# wait only delays the sleep; a controller that goes off later is handled on
+# the wake side.
+WAIT_SECONDS="${WAIT_SECONDS:-5}"
+
 case $1 in
     sleep)
         mkdir -p $STATE_DIR
@@ -47,9 +60,9 @@ case $1 in
             echo "Controller not active on port $PORT; skipping unbind."
         fi
 
-        # at half second intervals, we wait 20 seconds for the controller to disconnect.
+        # at half second intervals, we wait WAIT_SECONDS for the controller to disconnect.
         # If it doesn't, we just continue with the sleep cycle.
-        for i in $(seq 1 40); do
+        for i in $(seq 1 $((WAIT_SECONDS * 2))); do
             # check if the controller is still connected
             if lsusb | grep -q "$VENDOR_ID:$IDLE_PRODUCT_ID"; then
                 echo "Controller disconnected."
@@ -70,7 +83,7 @@ case $1 in
 
         if [ $controller_off = 0 ]; then
             echo "Controller still on; it will wake the PC when it switches itself off."
-            touch $PENDING
+            usb_wake_count > $PENDING
         fi
 
         if [ -f /sys/bus/usb/devices/$HUB/power/wakeup ]; then
@@ -87,21 +100,16 @@ case $1 in
             echo "disabled" > /sys/bus/usb/devices/$HUB/power/wakeup
         fi
 
-        # LOCAL: the controller was on when the PC went to sleep. If the dongle
-        # now shows its idle ID, the controller switching off is what woke the
-        # PC, so go back to sleep. Any other wake leaves the dongle active.
-        # The dongle can also be missing for a while after such a wake (its
-        # resume fails with -107), so "not active after 5 s" counts as well.
+        # LOCAL: the controller was on when the PC went to sleep. With the
+        # controller on, the only thing the dongle can do to wake the PC is
+        # change ID when the controller switches off, so a wake by the USB
+        # controller means exactly that: go back to sleep. lsusb can't tell,
+        # because the unbound dongle's old entry stays listed for minutes.
         if [ -f $PENDING ]; then
             controller_off=0
-            for i in $(seq 1 10); do
-                if lsusb | grep -q "$VENDOR_ID:$IDLE_PRODUCT_ID"; then
-                    controller_off=1
-                    break
-                fi
-                sleep 0.5
-            done
-            if [ $controller_off = 0 ] && ! lsusb | grep -q "$VENDOR_ID:$PRODUCT_ID"; then
+            before=$(cat $PENDING)
+            after=$(usb_wake_count)
+            if [ -n "$before" ] && [ -n "$after" ] && [ "$after" != "$before" ]; then
                 controller_off=1
             fi
             if [ $controller_off = 1 ]; then
@@ -109,7 +117,7 @@ case $1 in
                 touch $RESLEEP
                 systemd-run --quiet --on-active=3 --timer-property=AccuracySec=500ms /usr/bin/systemctl suspend
             else
-                echo "Controller still on; staying awake."
+                echo "Not woken by the controller; staying awake."
             fi
             rm -f $PENDING
         fi
