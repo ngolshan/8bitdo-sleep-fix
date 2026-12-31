@@ -46,8 +46,17 @@ WAIT_SECONDS="${WAIT_SECONDS:-5}"
 case $1 in
     sleep)
         mkdir -p $STATE_DIR
-        rm -f $PENDING $RESLEEP
         controller_off=0
+        # LOCAL: going back to sleep after the controller switched off. It is
+        # off, whatever lsusb says: the unbound dongle's old entry still shows
+        # the active ID. Without this the next wake, the controller being
+        # switched on, would be taken for it switching off.
+        # Only a fresh marker counts, in case that sleep never happened.
+        if [ -n "$(find $RESLEEP -newermt '-30 seconds' 2>/dev/null)" ]; then
+            echo "Going back to sleep; controller is off."
+            controller_off=1
+        fi
+        rm -f $PENDING $RESLEEP
 
         # turn off the controller automatically. this shortens our wait time before sleep
         # and removes a manual step for the user.
@@ -63,6 +72,7 @@ case $1 in
         # at half second intervals, we wait WAIT_SECONDS for the controller to disconnect.
         # If it doesn't, we just continue with the sleep cycle.
         for i in $(seq 1 $((WAIT_SECONDS * 2))); do
+            [ $controller_off = 1 ] && break
             # check if the controller is still connected
             if lsusb | grep -q "$VENDOR_ID:$IDLE_PRODUCT_ID"; then
                 echo "Controller disconnected."
