@@ -64,7 +64,7 @@ Other scripts that react to a wake (turning on a TV, for example) can wait for `
 
 It tells such a wake from a network or power-button wake by the kernel's wake counter for the USB controller (`power/wakeup_active_count`), saved in `pending` at sleep and compared at wake.
 
-When Steam is running, it is asked to start that second sleep (`steam -ifrunning steam://shortpowerpress`, what the power button sends), with `systemctl suspend` as the fallback after 15 seconds. Steam's Game Mode sleeps the PC after an idle hour and counts the time asleep as idle; after a sleep it did not start itself, it puts the PC straight back to sleep at the next wake.
+When Steam is running, it is asked to start that second sleep (`steam -ifrunning steam://shortpowerpress`, what the power button sends), with `systemctl suspend` as the fallback after 15 seconds. The request runs as Steam's user, including the check that the client is there: started from a timer, root is not allowed to look inside the home directory (SELinux, on Bazzite). Steam's Game Mode sleeps the PC after an idle hour and counts the time asleep as idle; after a sleep it did not start itself, it puts the PC straight back to sleep at the next wake.
 
 The dongle is no longer unbound at sleep. An unbound dongle fails to resume at every wake and the kernel keeps its dead record for over a minute; a re-sleep in that state left the PC unable to be woken by the controller. Set `UNBIND=1` in `/etc/default/8bitdo-sleep-fix` for upstream's behaviour.
 

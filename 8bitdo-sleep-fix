@@ -24,36 +24,25 @@ sleep_under_way() {
         org.freedesktop.login1.Manager PreparingForSleep 2>/dev/null | grep -q true
 }
 
-# Prints why when it fails.
+# Prints why when it fails. Everything under the home directory is done as
+# Steam's user: started from a timer, root is not allowed to look in there.
 ask_steam_to_sleep() {
     pid=$(pgrep -x steam | head -n 1)
     [ -n "$pid" ] || { echo "no process named steam"; return 1; }
     uid=$(stat -c %u "/proc/$pid") || { echo "can't read the owner of process $pid"; return 1; }
     user=$(id -nu "$uid") || { echo "no user with id $uid"; return 1; }
     home=$(getent passwd "$uid" | cut -d: -f6)
-    [ -x "$home/.steam/root/ubuntu12_32/steam" ] || { echo "no Steam client in $home/.steam/root/ubuntu12_32"; return 1; }
-    cd "$home" || { echo "can't enter $home"; return 1; }
-    out=$(runuser -u "$user" -- env -i HOME="$home" USER="$user" LOGNAME="$user" \
+    out=$(cd / && runuser -u "$user" -- env -i HOME="$home" USER="$user" LOGNAME="$user" \
         PATH=/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$uid" \
         DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
-        timeout 10 "$home/.steam/root/ubuntu12_32/steam" -ifrunning steam://shortpowerpress \
+        sh -c 'cd "$HOME" && exec timeout 10 "$HOME/.steam/root/ubuntu12_32/steam" -ifrunning steam://shortpowerpress' \
         </dev/null 2>&1) && return 0
     echo "Steam's command failed ($?): $(echo "$out" | tail -n 2 | tr '\n' ' ')"
     return 1
 }
 
 if [ "$1" = resleep ]; then
-    # Right after a wake the request can fail, so try for a few seconds.
-    asked=0
-    for try in 1 2 3 4; do
-        if why=$(ask_steam_to_sleep); then
-            asked=1
-            break
-        fi
-        echo "Could not ask Steam to sleep (try $try): $why"
-        sleep 2
-    done
-    if [ $asked = 1 ]; then
+    if why=$(ask_steam_to_sleep); then
         echo "Asked Steam to sleep."
         # Steam asks for the sleep about 2 seconds later.
         for i in $(seq 1 30); do
@@ -62,6 +51,7 @@ if [ "$1" = resleep ]; then
         done
         echo "No sleep 15 s after asking Steam; suspending."
     else
+        echo "Could not ask Steam to sleep: $why"
         echo "Suspending without Steam."
     fi
     systemctl suspend
