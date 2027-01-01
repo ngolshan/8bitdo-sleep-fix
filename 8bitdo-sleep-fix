@@ -86,6 +86,9 @@ usb_wake_count() {
 # the wake side.
 WAIT_SECONDS="${WAIT_SECONDS:-5}"
 
+# LOCAL: set UNBIND=1 to unbind the dongle at sleep, as upstream does.
+UNBIND="${UNBIND:-0}"
+
 case $1 in
     sleep)
         mkdir -p $STATE_DIR
@@ -103,7 +106,15 @@ case $1 in
 
         # turn off the controller automatically. this shortens our wait time before sleep
         # and removes a manual step for the user.
-        if lsusb | grep -q "$VENDOR_ID:$PRODUCT_ID"; then
+        # LOCAL: off unless UNBIND=1. The unbind doesn't switch the Ultimate 2
+        # off, and an unbound dongle can't be resumed (usb_dev_resume returns
+        # -107): the kernel keeps its dead record for over a minute after
+        # every wake. A re-sleep in that state left the PC unable to be woken
+        # by the controller. Left bound, the kernel re-reads the dongle as soon
+        # as the PC wakes.
+        if [ "$UNBIND" != 1 ]; then
+            :
+        elif lsusb | grep -q "$VENDOR_ID:$PRODUCT_ID"; then
             if [ -d /sys/bus/usb/drivers/usb/$PORT ]; then
                 echo "Turning off controller on port $PORT"
                 echo "$PORT" > /sys/bus/usb/drivers/usb/unbind
