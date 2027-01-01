@@ -64,4 +64,6 @@ Other scripts that react to a wake (turning on a TV, for example) can wait for `
 
 It tells such a wake from a network or power-button wake by the kernel's wake counter for the USB controller (`power/wakeup_active_count`), saved in `pending` at sleep and compared at wake.
 
+When Steam is running, it is asked to start that second sleep (`steam -ifrunning steam://shortpowerpress`, what the power button sends), with `systemctl suspend` as the fallback after 15 seconds. Steam's Game Mode sleeps the PC after an idle hour and counts the time asleep as idle; after a sleep it did not start itself, it puts the PC straight back to sleep at the next wake.
+
 The wait for the controller to switch off before sleeping is 5 seconds instead of 20; set `WAIT_SECONDS` in `/etc/default/8bitdo-sleep-fix` to change it.

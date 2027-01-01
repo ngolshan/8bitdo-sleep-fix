@@ -12,6 +12,49 @@
 # restart the system via the power button.
 trap 'exit 0' EXIT TERM INT
 
+# LOCAL: put the PC back to sleep, through Steam when it is running. Started by
+# the wake branch below a few seconds after the wake; needs no configuration.
+#
+# Steam's Game Mode sleeps the PC after an idle hour and counts the time asleep
+# as idle. After a sleep it did not start itself, it acts on that a second
+# after the next wake, so that wake would bounce straight back to sleep. A
+# sleep Steam starts doesn't do this, so ask it, the way the power button does.
+sleep_under_way() {
+    busctl get-property org.freedesktop.login1 /org/freedesktop/login1 \
+        org.freedesktop.login1.Manager PreparingForSleep 2>/dev/null | grep -q true
+}
+
+ask_steam_to_sleep() {
+    pid=$(pgrep -x steam | head -n 1)
+    [ -n "$pid" ] || return 1
+    uid=$(stat -c %u "/proc/$pid") || return 1
+    user=$(id -nu "$uid") || return 1
+    home=$(getent passwd "$uid" | cut -d: -f6)
+    [ -x "$home/.steam/root/ubuntu12_32/steam" ] || return 1
+    cd "$home" || return 1
+    runuser -u "$user" -- env -i HOME="$home" USER="$user" LOGNAME="$user" \
+        PATH=/usr/bin:/bin XDG_RUNTIME_DIR="/run/user/$uid" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+        timeout 10 "$home/.steam/root/ubuntu12_32/steam" -ifrunning steam://shortpowerpress \
+        </dev/null >/dev/null 2>&1
+}
+
+if [ "$1" = resleep ]; then
+    if ask_steam_to_sleep; then
+        echo "Asked Steam to sleep."
+        # Steam asks for the sleep about 2 seconds later.
+        for i in $(seq 1 30); do
+            sleep_under_way && exit 0
+            sleep 0.5
+        done
+        echo "No sleep 15 s after asking Steam; suspending."
+    else
+        echo "Steam is not running; suspending."
+    fi
+    systemctl suspend
+    exit 0
+fi
+
 # Set the port to the one your controller is connected to.
 # You can find this by running:
 #    sudo dmesg | grep -i 8bit
@@ -125,7 +168,7 @@ case $1 in
             if [ $controller_off = 1 ]; then
                 echo "Woken by the controller switching off; going back to sleep."
                 touch $RESLEEP
-                systemd-run --quiet --on-active=3 --timer-property=AccuracySec=500ms /usr/bin/systemctl suspend
+                systemd-run --quiet --on-active=3 --timer-property=AccuracySec=500ms "$(readlink -f "$0")" resleep
             else
                 echo "Not woken by the controller; staying awake."
             fi
